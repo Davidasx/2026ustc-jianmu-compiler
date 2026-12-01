@@ -1,0 +1,30 @@
+int main(void) {
+    int a;
+    int b;
+    int t;
+    int i;
+    int n;
+    float x;
+    float y;
+    float z;
+    a = 10;
+    b = 20;
+    x = 1.5;
+    y = 2.5;
+    i = 0;
+    n = input();
+    while (i < n) {
+        t = a;
+        a = b;
+        b = t;
+        z = x;
+        x = y;
+        y = z;
+        i = i + 1;
+    }
+    output(a);
+    output(b);
+    outputFloat(x);
+    outputFloat(y);
+    return 0;
+}

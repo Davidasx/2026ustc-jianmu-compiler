@@ -53,8 +53,8 @@ int main() {
     auto vAlloca = builder->create_alloca(Int32Type);
     // 获取 gcd 函数的形参，通过 Function 中的 iterator
     std::vector<Value *> args;
-    for (auto &arg : gcdFun->get_args()) {
-        args.push_back(&arg);
+    for (auto *arg : gcdFun->get_args()) {
+        args.push_back(arg);
     }
     // 使用辅助类实例化 builder 创建了一条 store 指令，将参数 u store 下来
     builder->create_store(args[0], uAlloca);
@@ -137,8 +137,8 @@ int main() {
     auto tempAlloca = builder->create_alloca(Int32Type);
     // 获取 funArrayFun 函数的形参，通过 Function 中的 iterator
     std::vector<Value *> args1;
-    for (auto &arg : funArrayFun->get_args()) {
-        args1.push_back(&arg);
+    for (auto *arg : funArrayFun->get_args()) {
+        args1.push_back(arg);
     }
     // 用 builder 创建 store 指令将参数 u store 下来
     builder->create_store(args1[0], upAlloca);

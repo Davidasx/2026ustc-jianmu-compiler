@@ -1,0 +1,3 @@
+[
+    {"metric": "cost", "stage": "licm", "baseline": "mem2reg", "allow_equal": true}
+]

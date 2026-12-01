@@ -1,17 +1,15 @@
 #pragma once
 
+#include "Names.hpp"
 #include "Type.hpp"
 #include "User.hpp"
-
-#include <cstdint>
-#include <llvm/ADT/ilist_node.h>
 
 class BasicBlock;
 class Function;
 
-class Instruction : public User, public llvm::ilist_node<Instruction> {
+class Instruction : public User {
   public:
-    enum OpID : uint32_t {
+    enum OpID : uint8_t {
         // Terminator Instructions
         ret,
         br,
@@ -55,22 +53,27 @@ class Instruction : public User, public llvm::ilist_node<Instruction> {
     };
     /* @parent: if parent!=nullptr, auto insert to bb
      * @ty: result type */
-    Instruction(Type *ty, OpID id, BasicBlock *parent = nullptr);
-    Instruction(const Instruction &) = delete;
-    virtual ~Instruction() = default;
+    Instruction(Type *ty, OpID id, const std::string& name, BasicBlock *parent = nullptr);
+    ~Instruction() override;
+
+    Instruction(const Instruction& other) = delete;
+    Instruction(Instruction&& other) noexcept = delete;
+    Instruction& operator=(const Instruction& other) = delete;
+    Instruction& operator=(Instruction&& other) noexcept = delete;
 
     BasicBlock *get_parent() { return parent_; }
     const BasicBlock *get_parent() const { return parent_; }
     void set_parent(BasicBlock *parent) { this->parent_ = parent; }
 
     // Return the function this instruction belongs to.
-    Function *get_function();
-    Module *get_module();
+    Function *get_function() const;
+    Module *get_module() const;
 
     OpID get_instr_type() const { return op_id_; }
     std::string get_instr_op_name() const;
 
-    bool is_void() {
+    bool is_void() const
+    {
         return ((op_id_ == ret) || (op_id_ == br) || (op_id_ == store) ||
                 (op_id_ == call && this->get_type()->is_void_type()));
     }
@@ -109,108 +112,100 @@ class Instruction : public User, public llvm::ilist_node<Instruction> {
 
     bool isTerminator() const { return is_br() || is_ret(); }
 
+    // 用于 lldb 调试生成 summary
+    std::string safe_print() const;
   private:
     OpID op_id_;
     BasicBlock *parent_;
 };
 
-template <typename Inst> class BaseInst : public Instruction {
-  protected:
-    template <typename... Args> static Inst *create(Args &&...args) {
-        return new Inst(std::forward<Args>(args)...);
-    }
-
-    template <typename... Args>
-    BaseInst(Args &&...args) : Instruction(std::forward<Args>(args)...) {}
-};
-
-class IBinaryInst : public BaseInst<IBinaryInst> {
-    friend BaseInst<IBinaryInst>;
+class IBinaryInst : public Instruction {
 
   private:
-    IBinaryInst(OpID id, Value *v1, Value *v2, BasicBlock *bb);
+    IBinaryInst(OpID id, Value *v1, Value *v2, BasicBlock *bb, const std::string& name);
 
   public:
-    static IBinaryInst *create_add(Value *v1, Value *v2, BasicBlock *bb);
-    static IBinaryInst *create_sub(Value *v1, Value *v2, BasicBlock *bb);
-    static IBinaryInst *create_mul(Value *v1, Value *v2, BasicBlock *bb);
-    static IBinaryInst *create_sdiv(Value *v1, Value *v2, BasicBlock *bb);
+    static IBinaryInst *create_add(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static IBinaryInst *create_sub(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static IBinaryInst *create_mul(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static IBinaryInst *create_sdiv(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class FBinaryInst : public BaseInst<FBinaryInst> {
-    friend BaseInst<FBinaryInst>;
+class FBinaryInst : public Instruction {
 
   private:
-    FBinaryInst(OpID id, Value *v1, Value *v2, BasicBlock *bb);
+    FBinaryInst(OpID id, Value *v1, Value *v2, BasicBlock *bb, const std::string& name);
 
   public:
-    static FBinaryInst *create_fadd(Value *v1, Value *v2, BasicBlock *bb);
-    static FBinaryInst *create_fsub(Value *v1, Value *v2, BasicBlock *bb);
-    static FBinaryInst *create_fmul(Value *v1, Value *v2, BasicBlock *bb);
-    static FBinaryInst *create_fdiv(Value *v1, Value *v2, BasicBlock *bb);
+    static FBinaryInst *create_fadd(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FBinaryInst *create_fsub(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FBinaryInst *create_fmul(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FBinaryInst *create_fdiv(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class ICmpInst : public BaseInst<ICmpInst> {
-    friend BaseInst<ICmpInst>;
+class ICmpInst : public Instruction {
 
   private:
-    ICmpInst(OpID id, Value *lhs, Value *rhs, BasicBlock *bb);
+    ICmpInst(OpID id, Value *lhs, Value *rhs, BasicBlock *bb, const std::string& name);
 
   public:
-    static ICmpInst *create_ge(Value *v1, Value *v2, BasicBlock *bb);
-    static ICmpInst *create_gt(Value *v1, Value *v2, BasicBlock *bb);
-    static ICmpInst *create_le(Value *v1, Value *v2, BasicBlock *bb);
-    static ICmpInst *create_lt(Value *v1, Value *v2, BasicBlock *bb);
-    static ICmpInst *create_eq(Value *v1, Value *v2, BasicBlock *bb);
-    static ICmpInst *create_ne(Value *v1, Value *v2, BasicBlock *bb);
 
-    virtual std::string print() override;
+    static ICmpInst *create_ge(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static ICmpInst *create_gt(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static ICmpInst *create_le(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static ICmpInst *create_lt(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static ICmpInst *create_eq(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static ICmpInst *create_ne(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+
+    std::string print() override;
 };
 
-class FCmpInst : public BaseInst<FCmpInst> {
-    friend BaseInst<FCmpInst>;
+class FCmpInst : public Instruction {
 
   private:
-    FCmpInst(OpID id, Value *lhs, Value *rhs, BasicBlock *bb);
+    FCmpInst(OpID id, Value *lhs, Value *rhs, BasicBlock *bb, const std::string& name);
 
   public:
-    static FCmpInst *create_fge(Value *v1, Value *v2, BasicBlock *bb);
-    static FCmpInst *create_fgt(Value *v1, Value *v2, BasicBlock *bb);
-    static FCmpInst *create_fle(Value *v1, Value *v2, BasicBlock *bb);
-    static FCmpInst *create_flt(Value *v1, Value *v2, BasicBlock *bb);
-    static FCmpInst *create_feq(Value *v1, Value *v2, BasicBlock *bb);
-    static FCmpInst *create_fne(Value *v1, Value *v2, BasicBlock *bb);
+    static FCmpInst *create_fge(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FCmpInst *create_fgt(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FCmpInst *create_fle(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FCmpInst *create_flt(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FCmpInst *create_feq(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
+    static FCmpInst *create_fne(Value *v1, Value *v2, BasicBlock *bb, const std::string& name = "");
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class CallInst : public BaseInst<CallInst> {
-    friend BaseInst<CallInst>;
+class CallInst : public Instruction {
 
   protected:
-    CallInst(Function *func, std::vector<Value *> args, BasicBlock *bb);
+    CallInst(Function *func, const std::vector<Value *>& args, BasicBlock *bb, const std::string& name);
 
   public:
-    static CallInst *create_call(Function *func, std::vector<Value *> args,
-                                 BasicBlock *bb);
+    static CallInst *create_call(Function *func, const std::vector<Value *>& args,
+                                 BasicBlock *bb, const std::string& name = "");
     FunctionType *get_function_type() const;
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class BranchInst : public BaseInst<BranchInst> {
-    friend BaseInst<BranchInst>;
+class BranchInst : public Instruction {
 
   private:
     BranchInst(Value *cond, BasicBlock *if_true, BasicBlock *if_false,
                BasicBlock *bb);
-    ~BranchInst();
 
-  public:
+public:
+    ~BranchInst() override;
+    BranchInst(const BranchInst& other) = delete;
+    BranchInst(BranchInst&& other) noexcept = delete;
+    BranchInst& operator=(const BranchInst& other) = delete;
+    BranchInst& operator=(BranchInst&& other) noexcept = delete;
+
     static BranchInst *create_cond_br(Value *cond, BasicBlock *if_true,
                                       BasicBlock *if_false, BasicBlock *bb);
     static BranchInst *create_br(BasicBlock *if_true, BasicBlock *bb);
@@ -219,11 +214,12 @@ class BranchInst : public BaseInst<BranchInst> {
 
     Value *get_condition() const { return get_operand(0); }
 
-    virtual std::string print() override;
+    void replace_all_bb_match(BasicBlock* need_replace, BasicBlock* replace_to);
+
+    std::string print() override;
 };
 
-class ReturnInst : public BaseInst<ReturnInst> {
-    friend BaseInst<ReturnInst>;
+class ReturnInst : public Instruction {
 
   private:
     ReturnInst(Value *val, BasicBlock *bb);
@@ -233,138 +229,124 @@ class ReturnInst : public BaseInst<ReturnInst> {
     static ReturnInst *create_void_ret(BasicBlock *bb);
     bool is_void_ret() const;
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class GetElementPtrInst : public BaseInst<GetElementPtrInst> {
-    friend BaseInst<GetElementPtrInst>;
+class GetElementPtrInst : public Instruction {
 
   private:
-    GetElementPtrInst(Value *ptr, std::vector<Value *> idxs, BasicBlock *bb);
+    GetElementPtrInst(Value *ptr, const std::vector<Value *>& idxs, BasicBlock *bb, const std::string& name);
 
   public:
-    static Type *get_element_type(Value *ptr, std::vector<Value *> idxs);
-    static GetElementPtrInst *create_gep(Value *ptr, std::vector<Value *> idxs,
-                                         BasicBlock *bb);
+    static Type *get_element_type(const Value *ptr, const std::vector<Value *>& idxs, const std::string& name = "");
+    static GetElementPtrInst *create_gep(Value *ptr, const std::vector<Value *>& idxs,
+                                         BasicBlock *bb, const std::string& name = "");
     Type *get_element_type() const;
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class StoreInst : public BaseInst<StoreInst> {
-    friend BaseInst<StoreInst>;
+class StoreInst : public Instruction {
 
-  private:
     StoreInst(Value *val, Value *ptr, BasicBlock *bb);
 
   public:
     static StoreInst *create_store(Value *val, Value *ptr, BasicBlock *bb);
 
-    Value *get_rval() { return this->get_operand(0); }
-    Value *get_lval() { return this->get_operand(1); }
+    Value *get_val() const { return this->get_operand(0); }
+    Value *get_ptr() const { return this->get_operand(1); }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class LoadInst : public BaseInst<LoadInst> {
-    friend BaseInst<LoadInst>;
+class LoadInst : public Instruction {
 
-  private:
-    LoadInst(Value *ptr, BasicBlock *bb);
+    LoadInst(Value *ptr, BasicBlock *bb, const std::string& name);
 
   public:
-    static LoadInst *create_load(Value *ptr, BasicBlock *bb);
+    static LoadInst *create_load(Value *ptr, BasicBlock *bb, const std::string& name = "");
 
-    Value *get_lval() const { return this->get_operand(0); }
-    Type *get_load_type() const { return get_type(); };
+    Value *get_ptr() const { return this->get_operand(0); }
+    Type *get_load_type() const { return get_type(); }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class AllocaInst : public BaseInst<AllocaInst> {
-    friend BaseInst<AllocaInst>;
+class AllocaInst : public Instruction {
 
-  private:
-    AllocaInst(Type *ty, BasicBlock *bb);
+    AllocaInst(Type *ty, BasicBlock *bb, const std::string& name);
 
   public:
-    static AllocaInst *create_alloca(Type *ty, BasicBlock *bb);
-    static AllocaInst *create_alloca_begin(Type *ty, BasicBlock *bb);
-	
+    // 新特性：指令表分为 {alloca, phi | other inst} 两段，创建和向基本块插入 alloca 和 phi，都只会插在第一段，它们在常规指令前面
+    static AllocaInst *create_alloca(Type *ty, BasicBlock *bb, const std::string& name = "");
+
     Type *get_alloca_type() const {
         return get_type()->get_pointer_element_type();
-    };
+    }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class ZextInst : public BaseInst<ZextInst> {
-    friend BaseInst<ZextInst>;
+class ZextInst : public Instruction {
 
   private:
-    ZextInst(Value *val, Type *ty, BasicBlock *bb);
+    ZextInst(Value *val, Type *ty, BasicBlock *bb, const std::string& name);
 
   public:
-    static ZextInst *create_zext(Value *val, Type *ty, BasicBlock *bb);
-    static ZextInst *create_zext_to_i32(Value *val, BasicBlock *bb);
+    static ZextInst *create_zext(Value *val, Type *ty, BasicBlock *bb, const std::string& name = "");
+    static ZextInst *create_zext_to_i32(Value *val, BasicBlock *bb, const std::string& name = "");
 
-    Type *get_dest_type() const { return get_type(); };
+    Type *get_dest_type() const { return get_type(); }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class FpToSiInst : public BaseInst<FpToSiInst> {
-    friend BaseInst<FpToSiInst>;
+class FpToSiInst : public Instruction {
 
   private:
-    FpToSiInst(Value *val, Type *ty, BasicBlock *bb);
+    FpToSiInst(Value *val, Type *ty, BasicBlock *bb, const std::string& name);
 
   public:
-    static FpToSiInst *create_fptosi(Value *val, Type *ty, BasicBlock *bb);
-    static FpToSiInst *create_fptosi_to_i32(Value *val, BasicBlock *bb);
+    static FpToSiInst *create_fptosi(Value *val, Type *ty, BasicBlock *bb, const std::string& name = "");
+    static FpToSiInst *create_fptosi_to_i32(Value *val, BasicBlock *bb, const std::string& name = "");
 
-    Type *get_dest_type() const { return get_type(); };
+    Type *get_dest_type() const { return get_type(); }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class SiToFpInst : public BaseInst<SiToFpInst> {
-    friend BaseInst<SiToFpInst>;
+class SiToFpInst : public Instruction {
 
   private:
-    SiToFpInst(Value *val, Type *ty, BasicBlock *bb);
+    SiToFpInst(Value *val, Type *ty, BasicBlock *bb, const std::string& name);
 
   public:
-    static SiToFpInst *create_sitofp(Value *val, BasicBlock *bb);
+    static SiToFpInst *create_sitofp(Value *val, BasicBlock *bb, const std::string& name = "");
 
-    Type *get_dest_type() const { return get_type(); };
+    Type *get_dest_type() const { return get_type(); }
 
-    virtual std::string print() override;
+    std::string print() override;
 };
 
-class PhiInst : public BaseInst<PhiInst> {
-    friend BaseInst<PhiInst>;
+class PhiInst : public Instruction {
 
   private:
-    PhiInst(Type *ty, std::vector<Value *> vals,
-            std::vector<BasicBlock *> val_bbs, BasicBlock *bb);
+    PhiInst(Type *ty, const std::vector<Value *>& vals,
+            const std::vector<BasicBlock *>& val_bbs, BasicBlock *bb, const std::string& name);
 
   public:
+    // 新特性：指令表分为 {alloca, phi | other inst} 两段，创建和向基本块插入 alloca 和 phi，都只会插在第一段，它们在常规指令前面
     static PhiInst *create_phi(Type *ty, BasicBlock *bb,
-                               std::vector<Value *> vals = {},
-                               std::vector<BasicBlock *> val_bbs = {});
+                               const std::vector<Value *>& vals = {},
+                               const std::vector<BasicBlock *>& val_bbs = {}, const std::string& name = "");
 
     void add_phi_pair_operand(Value *val, Value *pre_bb) {
         this->add_operand(val);
         this->add_operand(pre_bb);
     }
-    std::vector<std::pair<Value *, BasicBlock *>> get_phi_pairs() {
-        std::vector<std::pair<Value *, BasicBlock *>> res;
-        for (size_t i = 0; i < get_num_operand(); i += 2) {
-            res.push_back({this->get_operand(i),
-                           this->get_operand(i + 1)->as<BasicBlock>()});
-        }
-        return res;
-    }
-    virtual std::string print() override;
+    std::vector<std::pair<Value*, BasicBlock*>> get_phi_pairs() const;
+
+    std::string print() override;
 };
+
+extern Names GLOBAL_INSTRUCTION_NAMES_;

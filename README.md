@@ -7,5 +7,7 @@
 
 ## 测试脚本使用方法
 
+Lab 4 的实验任务、WSL 构建和评测命令见 [Lab 4 实验说明](docs/lab4.md)。
+
 eval_lab2.sh: 
     没有参数，直接运行即可，结果会生成在 eval_result 下

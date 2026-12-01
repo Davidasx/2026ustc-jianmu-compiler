@@ -1,0 +1,17 @@
+int main(void) {
+    int n;
+    int denominator;
+    int result;
+    int i;
+    n = input();
+    denominator = input();
+    result = 0;
+    i = 0;
+    while (i < n) {
+        if (denominator != 0)
+            result = result + 100 / denominator;
+        i = i + 1;
+    }
+    output(result);
+    return 0;
+}

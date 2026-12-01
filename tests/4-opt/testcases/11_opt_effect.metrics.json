@@ -1,0 +1,4 @@
+[
+    {"metric": "alloca", "stage": "mem2reg", "baseline": "raw"},
+    {"metric": "cost", "stage": "licm", "baseline": "mem2reg"}
+]

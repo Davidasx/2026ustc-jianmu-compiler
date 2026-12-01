@@ -10,9 +10,9 @@ add_library(
     Instruction.cpp
     Module.cpp
     IRprinter.cpp
-)
+    Names.cpp)
 
 target_link_libraries(
     IR_lib
-    LLVMSupport
+    PUBLIC common
 )
