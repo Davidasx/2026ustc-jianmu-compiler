@@ -58,13 +58,13 @@ std::unordered_set<Value*> LoopInvariantCodeMotion::collect_loop_store_vars(Loop
 {
     // 可能用到
     // FuncInfo::store_ptr, FuncInfo::get_stores
-    throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+    throw std::runtime_error("Lab4: 当前功能尚未实现");
 }
 
 // TODO: 收集并返回循环中的所有指令
 std::vector<Instruction*> LoopInvariantCodeMotion::collect_insts(Loop* loop)
 {
-    throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+    throw std::runtime_error("Lab4: 当前功能尚未实现");
 }
 
 enum InstructionType: std::uint8_t
@@ -113,7 +113,7 @@ void LoopInvariantCodeMotion::run_on_loop(Loop* loop)
             // 外提前检查执行条件，避免提前执行可能出错的除法或访存。
             // 保留涉及 IO、写内存等可观察副作用的调用。
 
-            throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+            throw std::runtime_error("Lab4: 当前功能尚未实现");
         }
     }
     while (changed);
@@ -143,14 +143,14 @@ void LoopInvariantCodeMotion::run_on_loop(Loop* loop)
             // PhiInst::create_phi
 
             // TODO: 分裂 phi 指令
-            throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+            throw std::runtime_error("Lab4: 当前功能尚未实现");
         }
 
         // 可能有用的函数
         // BranchInst::replace_all_bb_match
 
         // TODO: 维护 bb, header, 与 header 前驱块的基本块关系
-        throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+        throw std::runtime_error("Lab4: 当前功能尚未实现");
 
         BranchInst::create_br(header, bb);
 
@@ -173,7 +173,7 @@ void LoopInvariantCodeMotion::run_on_loop(Loop* loop)
     // 可以使用 Function::check_for_block_relation_error 检查基本块间的关系是否正确维护
 
     // TODO: 外提循环不变指令
-    throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+    throw std::runtime_error("Lab4: 当前功能尚未实现");
 
     preheader->add_instruction(terminator);
 

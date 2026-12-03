@@ -136,7 +136,7 @@ void Dominators::create_idom() {
         {
             auto bb = reversed_post_order_vec_[i];
             // TODO 更新基本块 bb 的 idom_, 设置 changed(如果 idom_ 有变化)
-            throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+            throw std::runtime_error("Lab4: 当前功能尚未实现");
         }
     } while (changed);
 }
@@ -162,7 +162,7 @@ void Dominators::create_dominance_frontier() {
     {
         auto bb = reversed_post_order_vec_[i];
         // TODO 计算 bb 的支配边界集合, 填入 dom_frontier_
-        throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+        throw std::runtime_error("Lab4: 当前功能尚未实现");
     }
 }
 
@@ -180,7 +180,7 @@ void Dominators::create_dom_tree_succ() {
 
     // TODO 分析得到 f_ 中各个基本块的支配树后继
     // 注意如果 idom_[n] = n, 这意味着 n 没有直接支配者，因此 n 的后继中没有 n
-    throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
+    throw std::runtime_error("Lab4: 当前功能尚未实现");
 }
 
 /**

@@ -39,6 +39,6 @@ python3 tests/4-opt/eval_lab4.py all --check-optimization --keep build/lab4-resu
 
 ## 评测与提交
 
-本地评测比较标准输出和退出码。`--check-optimization` 还会检查 `11_opt_effect` 的分配字节数和指令开销是否下降，以及 `12_guarded_div` 是否出现本不该执行的除法开销。调试时可查看生成的 IR，核对 `phi` 的输入和外提指令的位置。`alloca` 是 IR 中保留的局部对象分配字节数，`cost` 是框架记录的运行指令开销，`time` 是运行时报告的微秒数。
+本地评测比较标准输出和退出码。`--check-optimization` 还会检查 `11_opt_effect` 的分配字节数和指令开销是否下降，以及 `12_guarded_div` 是否引入额外的除法开销。调试时可查看生成的 IR，核对 `phi` 的输入和外提指令的位置。`alloca` 是 IR 中保留的局部对象分配字节数，`cost` 是框架记录的运行指令开销，`time` 是运行时报告的微秒数。
 
 将 `lab4` 分支推送到自己 fork 的 GitLab 仓库，在希冀按相应提交项的要求填写仓库和分支信息。提交格式和截止时间以本次实验发布通知为准。
