@@ -48,7 +48,7 @@ void LoopInvariantCodeMotion::traverse_loop(Loop* loop)
     }
 }
 
-// 选做（访存外提）：收集并返回循环 store 过的变量
+// TODO: 收集并返回循环 store 过的变量（包括函数调用的间接写入）
 // 例如
 // %a = alloca ...
 // %b = getelementptr %a ...
@@ -58,7 +58,7 @@ std::unordered_set<Value*> LoopInvariantCodeMotion::collect_loop_store_vars(Loop
 {
     // 可能用到
     // FuncInfo::store_ptr, FuncInfo::get_stores
-    return {};
+    throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
 }
 
 // TODO: 收集并返回循环中的所有指令
@@ -104,11 +104,14 @@ void LoopInvariantCodeMotion::run_on_loop(Loop* loop)
             // FuncInfo::load_ptr, FuncInfo::get_stores, FuncInfo::use_io
 
             // TODO: 识别循环不变式指令
-            // - 必做范围是整数 add/sub/mul，其他指令保持原位
+            // - 将 store、ret、br、phi 和有副作用的 call 标记为 VARIANT
+            // - 如果 load 或 call 读取的变量可能在循环中被修改，标记为 VARIANT
+            // - 将可安全提前执行的算术、地址计算、访存和函数调用作为候选
             // - 如果指令有 VARIANT 操作数，标记为 VARIANT
             // - 如果指令所有操作数都是 INVARIANT (或者不在循环内)，标记为 INVARIANT, 设置 changed 和 have_invariant
 
-            // 选做时要证明操作可安全提前执行，并保留有可观察副作用的调用。
+            // 外提前检查执行条件，避免提前执行可能出错的除法或访存。
+            // 保留涉及 IO、写内存等可观察副作用的调用。
 
             throw std::runtime_error("Lab4: 你有一个TODO需要完成！");
         }
