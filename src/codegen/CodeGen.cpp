@@ -2,36 +2,62 @@
 
 #include "CodeGenUtil.hpp"
 
-void CodeGen::allocate() {
-    // 备份 $ra $fp
-    unsigned offset = PROLOGUE_OFFSET_BASE;
+#include <cstring>
+#include <utility>
 
-    // 为每个参数分配栈空间
-    for (auto &arg : context.func->get_args()) {
-        auto size = arg.get_type()->get_size();
-        offset = offset + size;
-        context.offset_map[&arg] = -static_cast<int>(offset);
+namespace {
+unsigned type_alignment(const Type *type) {
+    while (type->is_array_type()) {
+        type = type->get_array_element_type();
     }
+    return type->get_size();
+}
 
-    // 为指令结果分配栈空间
+const char *integer_width(const Type *type) {
+    if (type->is_int1_type())
+        return BYTE;
+    if (type->is_int32_type())
+        return WORD;
+    assert(type->is_pointer_type());
+    return DOUBLE;
+}
+
+struct ArgRegisters {
+    unsigned greg = 0;
+    unsigned freg = 0;
+
+    std::pair<bool, unsigned> next(const Type *type) {
+        if (type->is_float_type() && freg < 8)
+            return {true, freg++};
+        if (greg == 8)
+            throw not_implemented_error{"stack-passed argument"};
+        return {false, greg++};
+    }
+};
+} // namespace
+
+void CodeGen::allocate() {
+    unsigned offset = PROLOGUE_OFFSET_BASE;
+    auto reserve = [&](const Type *type) {
+        offset = ALIGN(offset + type->get_size(), type_alignment(type));
+        return -static_cast<int>(offset);
+    };
+
+    for (auto &arg : context.func->get_args()) {
+        context.offset_map[&arg] = reserve(arg.get_type());
+    }
     for (auto &bb : context.func->get_basic_blocks()) {
         for (auto &instr : bb.get_instructions()) {
-            // 每个非 void 的定值都分配栈空间
-            if (not instr.is_void()) {
-                auto size = instr.get_type()->get_size();
-                offset = offset + size;
-                context.offset_map[&instr] = -static_cast<int>(offset);
+            if (!instr.is_void()) {
+                context.offset_map[&instr] = reserve(instr.get_type());
             }
-            // alloca 的副作用：分配额外空间
+            // The naturally aligned object follows its pointer's eight-byte slot.
             if (instr.is_alloca()) {
-                auto *alloca_inst = static_cast<AllocaInst *>(&instr);
-                auto alloc_size = alloca_inst->get_alloca_type()->get_size();
-                offset += alloc_size;
+                auto &alloca = static_cast<AllocaInst &>(instr);
+                offset += alloca.get_alloca_type()->get_size();
             }
         }
     }
-
-    // 分配栈空间，需要是 16 的整数倍
     context.frame_size = ALIGN(offset, PROLOGUE_ALIGN);
 }
 
@@ -88,15 +114,7 @@ void CodeGen::load_large_int32(int32_t val, const Reg &reg) {
 }
 
 void CodeGen::load_large_int64(int64_t val, const Reg &reg) {
-    auto low_32 = static_cast<int32_t>(val & LOW_32_MASK);
-    load_large_int32(low_32, reg);
-
-    auto high_32 = static_cast<int32_t>(val >> 32);
-    int32_t high_32_low_20 = (high_32 << 12) >> 12; // si20
-    int32_t high_32_high_12 = high_32 >> 20;        // si12
-    append_inst(LU32I_D, {reg.print(), std::to_string(high_32_low_20)});
-    append_inst(LU52I_D,
-                {reg.print(), reg.print(), std::to_string(high_32_high_12)});
+    append_inst("li.d", {reg.print(), std::to_string(val)});
 }
 
 void CodeGen::load_from_stack_to_greg(Value *val, const Reg &reg) {
@@ -170,7 +188,9 @@ void CodeGen::load_to_freg(Value *val, const FReg &freg) {
 }
 
 void CodeGen::load_float_imm(float val, const FReg &r) {
-    int32_t bytes = *reinterpret_cast<int32_t *>(&val);
+    int32_t bytes;
+    static_assert(sizeof(bytes) == sizeof(val));
+    std::memcpy(&bytes, &val, sizeof(bytes));
     load_large_int32(bytes, Reg::t(8));
     append_inst(GR2FR WORD, {r.print(), Reg::t(8).print()});
 }
@@ -189,50 +209,68 @@ void CodeGen::store_from_freg(Value *val, const FReg &r) {
 }
 
 void CodeGen::gen_prologue() {
-    if (IS_IMM_12(-static_cast<int>(context.frame_size))) {
-        append_inst("st.d $ra, $sp, -8");
-        append_inst("st.d $fp, $sp, -16");
-        append_inst("addi.d $fp, $sp, 0");
-        append_inst("addi.d $sp, $sp, " +
-                    std::to_string(-static_cast<int>(context.frame_size)));
+    append_inst("move $t0, $sp");
+    const auto adjustment = -static_cast<int64_t>(context.frame_size);
+    if (adjustment >= IMM_12_MIN) {
+        append_inst("addi.d", {"$sp", "$sp", std::to_string(adjustment)});
     } else {
-        load_large_int64(context.frame_size, Reg::t(0));
-        append_inst("st.d $ra, $sp, -8");
-        append_inst("st.d $fp, $sp, -16");
-        append_inst("sub.d $sp, $sp, $t0");
-        append_inst("add.d $fp, $sp, $t0");
+        load_large_int64(context.frame_size, Reg::t(1));
+        append_inst("sub.d $sp, $sp, $t1");
     }
+    append_inst("st.d $ra, $t0, -8");
+    append_inst("st.d $fp, $t0, -16");
+    append_inst("move $fp, $t0");
 
-    int garg_cnt = 0;
-    int farg_cnt = 0;
+    ArgRegisters args;
     for (auto &arg : context.func->get_args()) {
-        if (arg.get_type()->is_float_type()) {
-            store_from_freg(&arg, FReg::fa(farg_cnt++));
-        } else { // int or pointer
-            store_from_greg(&arg, Reg::a(garg_cnt++));
+        const auto [in_freg, index] = args.next(arg.get_type());
+        if (in_freg) {
+            store_from_freg(&arg, FReg::fa(index));
+        } else if (arg.get_type()->is_float_type()) {
+            append_inst("movgr2fr.w", {"$ft0", Reg::a(index).print()});
+            store_from_freg(&arg, FReg::ft(0));
+        } else {
+            store_from_greg(&arg, Reg::a(index));
         }
     }
 }
 
 void CodeGen::gen_epilogue() {
-    // TODO 根据你的理解设定函数的 epilogue
-    throw not_implemented_error{__FUNCTION__};
+    append_inst(func_exit_label_name(context.func), ASMInstruction::Label);
+    append_inst("ld.d $ra, $fp, -8");
+    append_inst("ld.d $t0, $fp, -16");
+    append_inst("move $sp, $fp");
+    append_inst("move $fp, $t0");
+    append_inst("jr $ra");
 }
 
-
 void CodeGen::gen_ret() {
-    // TODO 函数返回，思考如何处理返回值、寄存器备份，如何返回调用者地址
-    throw not_implemented_error{__FUNCTION__};
+    auto *ret = static_cast<ReturnInst *>(context.inst);
+    if (ret->is_void_ret()) {
+        // The evaluation harness expects void main to return zero.
+        if (context.func->get_name() == "main")
+            append_inst("move $a0, $zero");
+    } else {
+        auto *value = ret->get_operand(0);
+        if (value->get_type()->is_float_type())
+            load_to_freg(value, FReg::fa(0));
+        else
+            load_to_greg(value, Reg::a(0));
+    }
+    append_inst("b", {func_exit_label_name(context.func)});
 }
 
 void CodeGen::gen_br() {
-    auto *branchInst = static_cast<BranchInst *>(context.inst);
-    if (branchInst->is_cond_br()) {
-        // TODO 补全条件跳转的情况
-        throw not_implemented_error{__FUNCTION__};
+    auto *branch = static_cast<BranchInst *>(context.inst);
+    if (branch->is_cond_br()) {
+        load_to_greg(branch->get_condition(), Reg::t(0));
+        auto *if_true = static_cast<BasicBlock *>(branch->get_operand(1));
+        auto *if_false = static_cast<BasicBlock *>(branch->get_operand(2));
+        append_inst("bnez", {"$t0", label_name(if_true)});
+        append_inst("b", {label_name(if_false)});
     } else {
-        auto *branchbb = static_cast<BasicBlock *>(branchInst->get_operand(0));
-        append_inst("b " + label_name(branchbb));
+        auto *target = static_cast<BasicBlock *>(branch->get_operand(0));
+        append_inst("b", {label_name(target)});
     }
 }
 
@@ -259,55 +297,161 @@ void CodeGen::gen_binary() {
 }
 
 void CodeGen::gen_float_binary() {
-    // TODO 浮点类型的二元指令
-    throw not_implemented_error{__FUNCTION__};
+    load_to_freg(context.inst->get_operand(0), FReg::ft(0));
+    load_to_freg(context.inst->get_operand(1), FReg::ft(1));
+    const char *op;
+    switch (context.inst->get_instr_type()) {
+    case Instruction::fadd:
+        op = FADD SINGLE;
+        break;
+    case Instruction::fsub:
+        op = FSUB SINGLE;
+        break;
+    case Instruction::fmul:
+        op = FMUL SINGLE;
+        break;
+    case Instruction::fdiv:
+        op = FDIV SINGLE;
+        break;
+    default:
+        throw unreachable_error{__FUNCTION__};
+    }
+    append_inst(op, {"$ft2", "$ft0", "$ft1"});
+    store_from_freg(context.inst, FReg::ft(2));
 }
 
 void CodeGen::gen_alloca() {
-    /* 我们已经为 alloca 的内容分配空间，在此我们还需保存 alloca
-     * 指令自身产生的定值，即指向 alloca 空间起始地址的指针
-     */
-    // TODO 将 alloca 出空间的起始地址保存在栈帧上
-    throw not_implemented_error{__FUNCTION__};
+    auto *inst = static_cast<AllocaInst *>(context.inst);
+    auto offset = context.offset_map.at(inst) -
+                  static_cast<int>(inst->get_alloca_type()->get_size());
+    if (IS_IMM_12(offset)) {
+        append_inst("addi.d", {"$t0", "$fp", std::to_string(offset)});
+    } else {
+        load_large_int64(offset, Reg::t(0));
+        append_inst("add.d $t0, $fp, $t0");
+    }
+    store_from_greg(inst, Reg::t(0));
 }
 
 void CodeGen::gen_load() {
-    auto *ptr = context.inst->get_operand(0);
     auto *type = context.inst->get_type();
-    load_to_greg(ptr, Reg::t(0));
-
+    load_to_greg(context.inst->get_operand(0), Reg::t(0));
     if (type->is_float_type()) {
         append_inst("fld.s $ft0, $t0, 0");
         store_from_freg(context.inst, FReg::ft(0));
     } else {
-        // TODO load 整数类型的数据
-        throw not_implemented_error{__FUNCTION__};
+        const auto op = std::string(LOAD) + integer_width(type);
+        append_inst(op.c_str(), {"$t1", "$t0", "0"});
+        store_from_greg(context.inst, Reg::t(1));
     }
 }
 
 void CodeGen::gen_store() {
-    // TODO 翻译 store 指令
-    throw not_implemented_error{__FUNCTION__};
+    auto *store = static_cast<StoreInst *>(context.inst);
+    auto *value = store->get_rval();
+    load_to_greg(store->get_lval(), Reg::t(0));
+    if (value->get_type()->is_float_type()) {
+        load_to_freg(value, FReg::ft(0));
+        append_inst("fst.s $ft0, $t0, 0");
+    } else {
+        load_to_greg(value, Reg::t(1));
+        const auto op = std::string(STORE) + integer_width(value->get_type());
+        append_inst(op.c_str(), {"$t1", "$t0", "0"});
+    }
 }
 
 void CodeGen::gen_icmp() {
-    // TODO 处理各种整数比较的情况
-    throw not_implemented_error{__FUNCTION__};
+    load_to_greg(context.inst->get_operand(0), Reg::t(0));
+    load_to_greg(context.inst->get_operand(1), Reg::t(1));
+    switch (context.inst->get_instr_type()) {
+    case Instruction::ge:
+        append_inst("slt $t2, $t0, $t1");
+        append_inst("xori $t2, $t2, 1");
+        break;
+    case Instruction::gt:
+        append_inst("slt $t2, $t1, $t0");
+        break;
+    case Instruction::le:
+        append_inst("slt $t2, $t1, $t0");
+        append_inst("xori $t2, $t2, 1");
+        break;
+    case Instruction::lt:
+        append_inst("slt $t2, $t0, $t1");
+        break;
+    case Instruction::eq:
+        append_inst("xor $t2, $t0, $t1");
+        append_inst("sltui $t2, $t2, 1");
+        break;
+    case Instruction::ne:
+        append_inst("xor $t2, $t0, $t1");
+        append_inst("sltu $t2, $zero, $t2");
+        break;
+    default:
+        throw unreachable_error{__FUNCTION__};
+    }
+    store_from_greg(context.inst, Reg::t(2));
 }
 
 void CodeGen::gen_fcmp() {
-    // TODO 处理各种浮点数比较的情况
-    throw not_implemented_error{__FUNCTION__};
+    load_to_freg(context.inst->get_operand(0), FReg::ft(0));
+    load_to_freg(context.inst->get_operand(1), FReg::ft(1));
+    // Light IR emits unordered predicates (including ueq and une).
+    switch (context.inst->get_instr_type()) {
+    case Instruction::fge:
+        append_inst("fcmp.cule.s $fcc0, $ft1, $ft0");
+        break;
+    case Instruction::fgt:
+        append_inst("fcmp.cult.s $fcc0, $ft1, $ft0");
+        break;
+    case Instruction::fle:
+        append_inst("fcmp.cule.s $fcc0, $ft0, $ft1");
+        break;
+    case Instruction::flt:
+        append_inst("fcmp.cult.s $fcc0, $ft0, $ft1");
+        break;
+    case Instruction::feq:
+        append_inst("fcmp.cueq.s $fcc0, $ft0, $ft1");
+        break;
+    case Instruction::fne:
+        append_inst("fcmp.ceq.s $fcc0, $ft0, $ft1");
+        break;
+    default:
+        throw unreachable_error{__FUNCTION__};
+    }
+    append_inst("movcf2gr $t0, $fcc0");
+    if (context.inst->get_instr_type() == Instruction::fne)
+        append_inst("xori $t0, $t0, 1");
+    store_from_greg(context.inst, Reg::t(0));
 }
 
 void CodeGen::gen_zext() {
-    // TODO 将窄位宽的整数数据进行零扩展
-    throw not_implemented_error{__FUNCTION__};
+    auto *source = context.inst->get_operand(0);
+    assert(source->get_type()->is_int1_type());
+    load_to_greg(source, Reg::t(0));
+    append_inst("andi $t0, $t0, 1");
+    store_from_greg(context.inst, Reg::t(0));
 }
 
 void CodeGen::gen_call() {
-    // TODO 函数调用，注意我们只需要通过寄存器传递参数，即不需考虑栈上传参的情况
-    throw not_implemented_error{__FUNCTION__};
+    auto *callee = static_cast<Function *>(context.inst->get_operand(0));
+    ArgRegisters args;
+    for (unsigned i = 1; i < context.inst->get_num_operand(); ++i) {
+        auto *arg = context.inst->get_operand(i);
+        const auto [in_freg, index] = args.next(arg->get_type());
+        if (in_freg) {
+            load_to_freg(arg, FReg::fa(index));
+        } else if (arg->get_type()->is_float_type()) {
+            load_to_freg(arg, FReg::ft(0));
+            append_inst("movfr2gr.s", {Reg::a(index).print(), "$ft0"});
+        } else {
+            load_to_greg(arg, Reg::a(index));
+        }
+    }
+    append_inst("bl", {callee->get_name()});
+    if (context.inst->get_type()->is_float_type())
+        store_from_freg(context.inst, FReg::fa(0));
+    else if (!context.inst->is_void())
+        store_from_greg(context.inst, Reg::a(0));
 }
 
 /*
@@ -340,18 +484,45 @@ void CodeGen::gen_call() {
  *       +
  */
 void CodeGen::gen_gep() {
-    // TODO 计算内存地址
-    throw not_implemented_error{__FUNCTION__};
+    auto *base = context.inst->get_operand(0);
+    auto *element = base->get_type()->get_pointer_element_type();
+    load_to_greg(base, Reg::t(0));
+    for (unsigned i = 1; i < context.inst->get_num_operand(); ++i) {
+        // The first index strides over complete pointees, then descend arrays.
+        if (i > 1)
+            element = element->get_array_element_type();
+        auto *index = context.inst->get_operand(i);
+        auto *constant = dynamic_cast<ConstantInt *>(index);
+        if (constant && constant->get_value() == 0)
+            continue;
+        const auto stride = element->get_size();
+        load_to_greg(index, Reg::t(1));
+        // GEP indices are sign-extended to the pointer width.
+        if (index->get_type()->is_int1_type())
+            append_inst("sub.d $t1, $zero, $t1");
+        if (stride != 1) {
+            load_large_int64(stride, Reg::t(2));
+            append_inst("mul.d $t1, $t1, $t2");
+        }
+        append_inst("add.d $t0, $t0, $t1");
+    }
+    store_from_greg(context.inst, Reg::t(0));
 }
 
 void CodeGen::gen_sitofp() {
-    // TODO 整数转向浮点数
-    throw not_implemented_error{__FUNCTION__};
+    load_to_greg(context.inst->get_operand(0), Reg::t(0));
+    if (context.inst->get_operand(0)->get_type()->is_int1_type())
+        append_inst("sub.w $t0, $zero, $t0");
+    append_inst("movgr2fr.w $ft0, $t0");
+    append_inst("ffint.s.w $ft0, $ft0");
+    store_from_freg(context.inst, FReg::ft(0));
 }
 
 void CodeGen::gen_fptosi() {
-    // TODO 浮点数转向整数，注意向下取整(round to zero)
-    throw not_implemented_error{__FUNCTION__};
+    load_to_freg(context.inst->get_operand(0), FReg::ft(0));
+    append_inst("ftintrz.w.s $ft0, $ft0");
+    append_inst("movfr2gr.s $t0, $ft0");
+    store_from_greg(context.inst, Reg::t(0));
 }
 
 void CodeGen::run() {
@@ -374,8 +545,10 @@ void CodeGen::run() {
         append_inst(".section", {".bss", "\"aw\"", "@nobits"},
                     ASMInstruction::Atrribute);
         for (auto &global : m->get_global_variable()) {
-            auto size =
-                global.get_type()->get_pointer_element_type()->get_size();
+            auto *type = global.get_type()->get_pointer_element_type();
+            auto size = type->get_size();
+            append_inst(".balign", {std::to_string(type_alignment(type))},
+                        ASMInstruction::Atrribute);
             append_inst(".globl", {global.get_name()},
                         ASMInstruction::Atrribute);
             append_inst(".type", {global.get_name(), "@object"},
