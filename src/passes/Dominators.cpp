@@ -6,7 +6,7 @@
 #include "BasicBlock.hpp"
 #include "Function.hpp"
 
-// TODO README
+// 可达性说明
 
 // 一些注意事项：
 // 
@@ -39,6 +39,13 @@
  * 6. 创建支配树的DFS序
  */
 void Dominators::run() {
+    reversed_post_order_.clear();
+    reversed_post_order_vec_.clear();
+    idom_.clear();
+    dom_frontier_.clear();
+    dom_tree_succ_blocks_.clear();
+    dom_tree_L_.clear();
+    dom_tree_R_.clear();
     dom_post_order_.clear();
     dom_dfs_order_.clear();
     for (auto bb : f_->get_basic_blocks()) {
@@ -135,8 +142,16 @@ void Dominators::create_idom() {
         for (int i = 1; i < bb_count; i++)
         {
             auto bb = reversed_post_order_vec_[i];
-            // TODO 更新基本块 bb 的 idom_, 设置 changed(如果 idom_ 有变化)
-            throw std::runtime_error("Lab4: 当前功能尚未实现");
+            BasicBlock *parent = nullptr;
+            for (auto pred : bb->get_pre_basic_blocks()) {
+                // 首轮可能还没遍历到回边的源块；不可达前驱始终没有 idom。
+                if (!get_idom(pred)) continue;
+                parent = parent ? intersect(parent, pred) : pred;
+            }
+            if (get_idom(bb) != parent) {
+                set_idom(bb, parent);
+                changed = true;
+            }
         }
     } while (changed);
 }
@@ -161,8 +176,12 @@ void Dominators::create_dominance_frontier() {
     for (int i = 0; i < bb_count; i++)
     {
         auto bb = reversed_post_order_vec_[i];
-        // TODO 计算 bb 的支配边界集合, 填入 dom_frontier_
-        throw std::runtime_error("Lab4: 当前功能尚未实现");
+        if (bb->get_pre_basic_blocks().size() < 2) continue;
+        for (auto pred : bb->get_pre_basic_blocks()) {
+            if (!get_idom(pred)) continue;
+            for (auto runner = pred; runner != get_idom(bb); runner = get_idom(runner))
+                dom_frontier_[runner].insert(bb);
+        }
     }
 }
 
@@ -178,9 +197,10 @@ void Dominators::create_dom_tree_succ() {
     // 需要填写
     // dom_tree_succ_blocks_ map<BasicBlock*, set<BasicBlock*>> 支配树中后继(孩子)节点
 
-    // TODO 分析得到 f_ 中各个基本块的支配树后继
-    // 注意如果 idom_[n] = n, 这意味着 n 没有直接支配者，因此 n 的后继中没有 n
-    throw std::runtime_error("Lab4: 当前功能尚未实现");
+    for (auto bb : reversed_post_order_vec_) {
+        auto parent = get_idom(bb);
+        if (parent && parent != bb) add_dom_tree_succ_block(parent, bb);
+    }
 }
 
 /**
@@ -344,7 +364,7 @@ void Dominators::dump_dominator_tree()
     bool has_edges = false; // 用于检查是否有边存在
 
     for (auto b : f_->get_basic_blocks()) {
-        if (idom_.find(b) != idom_.end() && idom_[b] != b) {
+        if (get_idom(b) && get_idom(b) != b) {
             edge_set.push_back('\t' + idom_[b]->get_name() + "->" + b->get_name() + ";\n");
             has_edges = true; // 如果存在支配边，标记为 true
         }

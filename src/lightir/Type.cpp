@@ -1,6 +1,7 @@
 #include "Type.hpp"
 #include "Module.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 

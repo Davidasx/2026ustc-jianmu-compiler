@@ -1,5 +1,6 @@
 #include "IRprinter.hpp"
 #include "Instruction.hpp"
+#include <algorithm>
 #include <cassert>
 #include "Constant.hpp"
 #include "Function.hpp"

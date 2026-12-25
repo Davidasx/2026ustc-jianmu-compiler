@@ -127,26 +127,40 @@ void Mem2Reg::generate_phi() {
 }
 
 void Mem2Reg::rename(BasicBlock *bb) {
-    // 可能用到的数据结构
-    // list<AllocaInst*> allocas_ 所有 Mem2Reg 需要消除的局部变量，用于遍历
-    // map<AllocaInst*,vector<Value *>> var_val_stack 每个局部变量的存储值栈，还未进行任何操作时已经存进去了 0，不会为空
-    // map<PhiInst *, AllocaInst*> phi_to_alloca_; Phi 对应的局部变量
-    // map<BasicBlock*, list<PhiInst*>> bb_to_phi_; 在某个基本块的 Phi
-    // 可能用到的函数
-    // Value::replace_all_use_with(Value* a) 将所有用到 this 的指令对应 this 的操作数都替换为 a
-    // BasicBlock::erase_instrs(set<Instruction*>) 移除并 delete 列表中的指令
-    // StoreInst / LoadInst get_ptr 这些 Inst 所操作的变量
-    // is_not_array_alloca(Value* ptr) 一个变量是不是 Mem2Reg 所关心的非数组局部变量
+    std::vector<AllocaInst *> pushed;
+    std::set<Instruction *> obsolete;
+    auto define = [&](AllocaInst *var, Value *value) {
+        var_val_stack.at(var).push_back(value);
+        pushed.push_back(var);
+    };
 
-    // TODO
-    // 步骤一：对每个 alloca 非数组变量(局部变量), 在其存储值栈存入其当前的最新值(也就是目前的栈顶值)
-    // 步骤二：遍历基本块所有指令，执行操作并记录需要删除的 load/store/alloca 指令(注意: 并非所有 load/store/alloca 都是 Mem2Reg 需要处理的)
-    // - 步骤三: 将 store 指令存储的值，作为其对应局部变量的最新值(更新栈顶)
-    // - 步骤四: 将 phi 指令作为其对应局部变量的最新值(更新栈顶)
-    // - 步骤五: 将 load 指令的所有使用替换为其读取的局部变量的最新值
-    // 步骤六：为所有后继块的 phi 添加参数
-    // 步骤七：对 bb 在支配树上的所有后继节点，递归执行 rename 操作
-    // 步骤八：pop 出所有局部变量的最新值
-    // 步骤九：删除需要删除的冗余指令
+    for (auto phi : bb_to_phi_[bb])
+        define(phi_to_alloca_.at(phi), phi);
+
+    for (auto inst : bb->get_instructions()) {
+        if (auto store = dynamic_cast<StoreInst *>(inst)) {
+            auto var = is_not_array_alloca(store->get_ptr());
+            if (!var_val_stack.count(var)) continue;
+            define(var, store->get_val());
+            obsolete.insert(store);
+        } else if (auto load = dynamic_cast<LoadInst *>(inst)) {
+            auto var = is_not_array_alloca(load->get_ptr());
+            if (!var_val_stack.count(var)) continue;
+            load->replace_all_use_with(var_val_stack.at(var).back());
+            obsolete.insert(load);
+        }
+    }
+
+    // phi 的输入对应 CFG 边，递归和作用域恢复则按支配树进行。
+    for (auto succ : bb->get_succ_basic_blocks()) {
+        for (auto phi : bb_to_phi_[succ]) {
+            auto var = phi_to_alloca_.at(phi);
+            phi->add_phi_pair_operand(var_val_stack.at(var).back(), bb);
+        }
+    }
+    for (auto child : dominators_->get_dom_tree_succ_blocks(bb))
+        rename(child);
+    for (auto var : pushed) var_val_stack.at(var).pop_back();
+    bb->erase_instrs(obsolete);
 }
 

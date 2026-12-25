@@ -31,7 +31,7 @@ void LoopDetection::run() {
     for (auto bb : dominators_->get_dom_post_order()) {
         std::set<BasicBlock*> latches;
         for (auto pred : bb->get_pre_basic_blocks()) {
-            if (dominators_->is_dominate(bb, pred)) {
+            if (dominators_->get_idom(pred) && dominators_->is_dominate(bb, pred)) {
                 // pred is a back edge
                 // pred -> bb , pred is the latch node
                 latches.insert(pred);
@@ -76,46 +76,29 @@ std::string Loop::safe_print() const
  * @param loop 当前正在处理的循环对象
  */
 void LoopDetection::discover_loop_and_sub_loops(BasicBlock *bb, std::set<BasicBlock*>&latches, Loop* loop) {
-    // TODO List:
-    // 1. 初始化工作表，将所有latch块加入
-    // 2. 实现主循环逻辑
-    // 3. 处理未分配给任何循环的节点
-    // 4. 处理已属于其他循环的节点
-    // 5. 建立正确的循环嵌套关系
+    vector<BasicBlock *> work(latches.begin(), latches.end());
+    std::unordered_set<BasicBlock *> seen{bb};
+    while (!work.empty()) {
+        auto block = work.back();
+        work.pop_back();
+        if (!seen.insert(block).second) continue;
 
-    std::vector<BasicBlock*> work_list = {latches.begin(), latches.end()}; // 初始化工作表
-    std::unordered_set<BasicBlock*> already_in_work_list = { latches.begin(), latches.end() }; // 已经在工作表，防止重复加入
-
-    while (!work_list.empty()) { // 当工作表非空时继续处理
-        auto bb2 = work_list.back();
-        work_list.pop_back();
-        already_in_work_list.erase(bb2);
-
-        // TODO-1: 处理未分配给任何循环的节点
-        if (bb_to_loop_.find(bb2) == bb_to_loop_.end()) {
-            /* 在此添加代码：
-             * 1. 使用loop->add_block将bb加入当前循环
-             * 2. 更新bb_to_loop_映射
-             * 3. 将bb的所有前驱加入工作表
-             */
-        throw std::runtime_error("Lab4: 当前功能尚未实现");
-        
+        auto [it, inserted] = bb_to_loop_.emplace(block, loop);
+        if (inserted) {
+            loop->add_block(block);
+        } else {
+            // 已发现的内层循环看作一个节点，只从它的入口向前搜索。
+            auto child = it->second;
+            while (child->get_parent()) child = child->get_parent();
+            if (child == loop) continue;
+            child->set_parent(loop);
+            loop->add_sub_loop(child);
+            for (auto member : child->get_blocks()) loop->add_block(member);
+            block = child->get_header();
         }
-        // TODO-2: 处理已属于其他循环的节点
-        if (bb_to_loop_[bb2] != loop) {
-            /* 在此添加代码：
-             * 1. 获取bb当前所属的循环sub_loop
-             * 2. 找到sub_loop的最顶层父循环
-             * 3. 检查是否需要继续处理
-             * 4. 建立循环嵌套关系：
-             *    - 设置父循环
-             *    - 添加子循环
-             * 5. 将子循环的所有基本块加入到父循环中
-             * 6. 将子循环header的前驱加入工作表
-             */
-
-        throw std::runtime_error("Lab4: 当前功能尚未实现");
-
+        for (auto pred : block->get_pre_basic_blocks()) {
+            if (dominators_->get_idom(pred) && dominators_->is_dominate(bb, pred))
+                work.push_back(pred);
         }
     }
 }
